@@ -40,6 +40,8 @@ const nowIso = () => new Date().toISOString();
 
 interface BatiContextValue {
   isHydrated: boolean;
+  isOwnerUnlocked: boolean;
+  unlockOwnerSession: () => void;
   storeProfile: StoreProfile | null;
   settings: AppSettings;
   products: Product[];
@@ -108,6 +110,8 @@ interface BatiContextValue {
 const BatiContext = createContext<BatiContextValue | null>(null);
 
 export function BatiProvider({ children }: { children: React.ReactNode }) {
+  const [isOwnerUnlocked, setIsOwnerUnlocked] = React.useState(false);
+
   useEffect(() => {
     void requestPersistentStorage();
   }, []);
@@ -742,7 +746,16 @@ export function BatiProvider({ children }: { children: React.ReactNode }) {
         transactions?: Transaction[];
       };
 
-      if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.products)) {
+      if (
+        !parsed ||
+        typeof parsed !== "object" ||
+        Array.isArray(parsed) ||
+        !Array.isArray(parsed.products) ||
+        (parsed.promos !== undefined && !Array.isArray(parsed.promos)) ||
+        (parsed.members !== undefined && !Array.isArray(parsed.members)) ||
+        (parsed.shifts !== undefined && !Array.isArray(parsed.shifts)) ||
+        (parsed.transactions !== undefined && !Array.isArray(parsed.transactions))
+      ) {
         return { ok: false, error: "Format file backup JSON tidak valid." };
       }
 
@@ -802,6 +815,8 @@ export function BatiProvider({ children }: { children: React.ReactNode }) {
     <BatiContext.Provider
       value={{
         isHydrated,
+        isOwnerUnlocked,
+        unlockOwnerSession: () => setIsOwnerUnlocked(true),
         storeProfile,
         settings,
         products,

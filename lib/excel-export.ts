@@ -1,6 +1,14 @@
 import * as XLSX from "xlsx";
 import { db } from "./db";
+import { getDefaultCategory } from "./categories";
 import { formatDateTime } from "./format";
+
+function safeCell(val: string): string {
+  if (/^[=+\-@]/.test(val)) {
+    return `'${val}`;
+  }
+  return val;
+}
 
 export async function exportBatiExcel(): Promise<string> {
   const [storeProfile, settings, shifts, transactions, products, members] =
@@ -46,17 +54,17 @@ export async function exportBatiExcel(): Promise<string> {
 
   // Sheet 2: Riwayat Transaksi
   const trxRows = transactions.map((t) => ({
-    "No. Struk": t.trxCode,
+    "No. Struk": safeCell(t.trxCode),
     Waktu: formatDateTime(t.createdAt),
     "ID Shift": t.shiftId ?? "-",
-    Member: t.memberName ?? "Umum",
+    Member: safeCell(t.memberName ?? "Umum"),
     "Subtotal (Rp)": t.subtotal,
     "Diskon Produk/Bundling (Rp)":
       t.itemDiscountTotal ?? (t.voucherCode ? 0 : t.discountTotal),
     "Diskon Voucher (Rp)":
       t.voucherDiscountTotal ??
       (t.voucherCode ? t.discountTotal : 0),
-    Voucher: t.voucherCode ?? "-",
+    Voucher: safeCell(t.voucherCode ?? "-"),
     "Total Bayar (Rp)": t.total,
     Metode: t.paymentMethod === "qris" ? "QRIS" : "Tunai",
     "Tunai (Rp)": t.cashReceived,
@@ -69,12 +77,35 @@ export async function exportBatiExcel(): Promise<string> {
   );
   XLSX.utils.book_append_sheet(wb, wsTrx, "Riwayat Transaksi");
 
-  // Sheet 3: Sisa Stok
+  // Sheet 3: Detail Item Terjual
+  const itemRows: Array<Record<string, string | number>> = [];
+  for (const t of transactions) {
+    for (const item of t.items) {
+      itemRows.push({
+        "No. Struk": safeCell(t.trxCode),
+        Waktu: formatDateTime(t.createdAt),
+        "Nama Item": safeCell(item.name),
+        Tipe: item.type === "bundling" ? "Bundling" : "Produk",
+        Qty: item.qty,
+        "Harga Normal (Rp)": item.normalPrice,
+        "Harga Jual (Rp)": item.finalPrice,
+        "Subtotal (Rp)": item.subtotal,
+      });
+    }
+  }
+  const wsItems = XLSX.utils.json_to_sheet(
+    itemRows.length > 0 ? itemRows : [{ "No. Struk": "Belum ada item terjual" }]
+  );
+  XLSX.utils.book_append_sheet(wb, wsItems, "Detail Item Terjual");
+
+  // Sheet 4: Sisa Stok
+  const fallbackCat = getDefaultCategory(storeProfile?.businessType);
   const stockRows = products.map((p) => ({
-    "Nama Produk": p.name,
+    "Nama Produk": safeCell(p.name),
+    Kategori: safeCell(p.category?.trim() || fallbackCat),
     "Harga Normal (Rp)": p.price,
     "Sisa Stok": p.stock,
-    Status: p.stock <= 0 ? "Habis" : p.stock <= 5 ? "Menipis" : "Aman",
+    Status: p.stock <= 0 ? "Habis" : "Tersedia",
   }));
   const wsStok = XLSX.utils.json_to_sheet(
     stockRows.length > 0 ? stockRows : [{ "Nama Produk": "Belum ada produk" }]
@@ -84,8 +115,8 @@ export async function exportBatiExcel(): Promise<string> {
   // Sheet 4 (Opsional): Data Member jika fitur member aktif
   if (settings?.enableMember && members.length > 0) {
     const memberRows = members.map((m) => ({
-      Nama: m.name,
-      "No. WhatsApp": m.phone,
+      Nama: safeCell(m.name),
+      "No. WhatsApp": safeCell(m.phone),
       Status: m.isVerified ? "Terverifikasi" : "Belum Verifikasi",
       "Terdaftar Sejak": formatDateTime(m.createdAt),
     }));

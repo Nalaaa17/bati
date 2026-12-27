@@ -40,6 +40,26 @@ import { BUSINESS_TYPES, resolveBusinessType } from "@/lib/categories";
 import { toast } from "sonner";
 
 export default function PengaturanPage() {
+  const { isHydrated, storeProfile } = useBati();
+
+  if (!isHydrated) {
+    return (
+      <BatiShell title="Pengaturan">
+        <div className="mx-auto max-w-3xl p-4 sm:p-6">
+          <p className="text-sm text-muted-foreground">Memuat pengaturan...</p>
+        </div>
+      </BatiShell>
+    );
+  }
+
+  return (
+    <PengaturanContent
+      key={`${storeProfile?.updatedAt ?? "empty"}-${storeProfile?.name ?? ""}`}
+    />
+  );
+}
+
+function PengaturanContent() {
   const {
     storeProfile,
     settings,
@@ -54,7 +74,7 @@ export default function PengaturanPage() {
     hardWipeAllData,
   } = useBati();
 
-  const [name, setName] = useState(storeProfile?.name ?? "Kedai Bati (Demo)");
+  const [name, setName] = useState(storeProfile?.name ?? "");
   const [businessType, setBusinessType] = useState(
     resolveBusinessType(storeProfile?.businessType)
   );
@@ -90,9 +110,20 @@ export default function PengaturanPage() {
     toast.success("Profil usaha diperbarui.");
   };
 
+  const ALLOWED_IMAGE_TYPES = new Set([
+    "image/png",
+    "image/jpeg",
+    "image/jpg",
+    "image/webp",
+  ]);
+
   const handleQrisUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (!ALLOWED_IMAGE_TYPES.has(file.type)) {
+      toast.error("Format gambar harus PNG, JPG, atau WEBP.");
+      return;
+    }
     if (file.size > 2 * 1024 * 1024) {
       toast.error("Ukuran gambar QRIS maksimal 2MB.");
       return;
@@ -109,6 +140,10 @@ export default function PengaturanPage() {
   const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (!ALLOWED_IMAGE_TYPES.has(file.type)) {
+      toast.error("Format gambar harus PNG, JPG, atau WEBP.");
+      return;
+    }
     if (file.size > 2 * 1024 * 1024) {
       toast.error("Ukuran logo maksimal 2MB.");
       return;

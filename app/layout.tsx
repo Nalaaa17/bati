@@ -42,7 +42,7 @@ export default function RootLayout({
   return (
     <html
       lang="id"
-      className={`${plusJakarta.variable} ${jetbrainsMono.variable} h-full`}
+      className={`${plusJakarta.variable} ${jetbrainsMono.variable} h-full scroll-smooth`}
     >
       <body className="min-h-full flex flex-col bg-background text-foreground">
         <PwaRegister />

@@ -208,9 +208,9 @@ export default function MemberPage() {
               <AlertDialogCancel>Batal</AlertDialogCancel>
               <AlertDialogAction
                 className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                onClick={() => {
+                onClick={async () => {
                   if (deleteTarget) {
-                    deleteMember(deleteTarget.id);
+                    await deleteMember(deleteTarget.id);
                     toast.success(`${deleteTarget.name} dihapus.`);
                     setDeleteTarget(null);
                   }

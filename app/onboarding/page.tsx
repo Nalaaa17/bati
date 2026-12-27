@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -55,7 +55,13 @@ const STEPS = [
 
 export default function OnboardingPage() {
   const router = useRouter();
-  const { completeOnboarding } = useBati();
+  const { isHydrated, storeProfile, completeOnboarding } = useBati();
+
+  useEffect(() => {
+    if (isHydrated && storeProfile) {
+      router.replace("/pos");
+    }
+  }, [isHydrated, storeProfile, router]);
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
 
@@ -78,9 +84,20 @@ export default function OnboardingPage() {
 
   const categoryOptions = CATEGORY_PRESETS[businessType];
 
+  const ALLOWED_IMAGE_TYPES = new Set([
+    "image/png",
+    "image/jpeg",
+    "image/jpg",
+    "image/webp",
+  ]);
+
   const handleLogoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (!ALLOWED_IMAGE_TYPES.has(file.type)) {
+      toast.error("Format gambar harus PNG, JPG, atau WEBP.");
+      return;
+    }
     if (file.size > 2 * 1024 * 1024) {
       toast.error("Ukuran logo maksimal 2MB.");
       return;
@@ -97,6 +114,10 @@ export default function OnboardingPage() {
   const handleQrisUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (!ALLOWED_IMAGE_TYPES.has(file.type)) {
+      toast.error("Format gambar harus PNG, JPG, atau WEBP.");
+      return;
+    }
     if (file.size > 2 * 1024 * 1024) {
       toast.error("Ukuran gambar QRIS maksimal 2MB.");
       return;
@@ -174,6 +195,16 @@ export default function OnboardingPage() {
     toast.success("Setup selesai! Selamat berjualan.");
     router.push("/pos");
   };
+
+  if (isHydrated && storeProfile) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-background p-6">
+        <p className="text-sm text-muted-foreground">
+          Toko sudah terdaftar. Mengarahkan ke kasir...
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-background flex flex-col">

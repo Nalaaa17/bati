@@ -10,6 +10,7 @@ import {
   MessageCircle,
   Minus,
   PackageOpen,
+  Play,
   Plus,
   Printer,
   QrCode,
@@ -24,6 +25,7 @@ import {
 import { BatiShell } from "@/components/bati-shell";
 import { ThermalReceipt } from "@/components/thermal-receipt";
 import { MemberOtpDialog } from "@/components/member-otp-dialog";
+import { PinVerifyDialog } from "@/components/pin-verify-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -50,7 +52,6 @@ import {
   SheetContent,
   SheetHeader,
   SheetTitle,
-  SheetTrigger,
 } from "@/components/ui/sheet";
 import { useBati } from "@/lib/bati-store";
 import {
@@ -74,13 +75,20 @@ interface CartLine {
 
 export default function PosPage() {
   const {
+    isHydrated,
     storeProfile,
     settings,
+    activeShift,
     products,
     promos,
     members,
     checkoutTransaction,
+    openNewShift,
   } = useBati();
+
+  const isShiftClosed =
+    isHydrated && settings.enableShift && !activeShift;
+  const [shiftPinOpen, setShiftPinOpen] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [catalogTab, setCatalogTab] = useState("products");
@@ -180,6 +188,24 @@ export default function PosPage() {
     return activeBundles.filter((b) => b.name.toLowerCase().includes(q));
   }, [activeBundles, searchQuery]);
 
+  const getCartProductUsage = (lines: CartLine[]) => {
+    const usage = new Map<number, number>();
+    for (const line of lines) {
+      if (line.type === "product") {
+        usage.set(line.refId, (usage.get(line.refId) ?? 0) + line.qty);
+      } else {
+        const bundle = promos.find((p) => p.id === line.refId);
+        for (const comp of bundle?.bundleItems ?? []) {
+          usage.set(
+            comp.productId,
+            (usage.get(comp.productId) ?? 0) + comp.qty * line.qty
+          );
+        }
+      }
+    }
+    return usage;
+  };
+
   const addProductToCart = (product: Product) => {
     if (product.stock <= 0) {
       toast.error(`${product.name} sedang habis.`);
@@ -189,12 +215,17 @@ export default function PosPage() {
     const key = `product-${product.id}`;
 
     setCart((prev) => {
+      const usage = getCartProductUsage(prev);
+      const currentUsed = usage.get(product.id) ?? 0;
+      if (currentUsed + 1 > product.stock) {
+        toast.warning(
+          `Stok ${product.name} tersisa ${product.stock} (sudah terpakai ${currentUsed} di keranjang).`
+        );
+        return prev;
+      }
+
       const existing = prev.find((c) => c.key === key);
       if (existing) {
-        if (existing.qty >= product.stock) {
-          toast.warning(`Stok ${product.name} hanya tersisa ${product.stock}.`);
-          return prev;
-        }
         return prev.map((c) =>
           c.key === key
             ? { ...c, qty: c.qty + 1, maxQty: product.stock }
@@ -227,12 +258,20 @@ export default function PosPage() {
     const bundlePrice = bundle.bundlePrice ?? normalTotal;
 
     setCart((prev) => {
-      const existing = prev.find((c) => c.key === key);
-      if (existing) {
-        if (existing.qty >= maxSets) {
-          toast.warning(`Maksimal ${maxSets} paket tersedia.`);
+      const usage = getCartProductUsage(prev);
+      for (const comp of bundle.bundleItems ?? []) {
+        const prod = products.find((p) => p.id === comp.productId);
+        const used = usage.get(comp.productId) ?? 0;
+        if (!prod || used + comp.qty > prod.stock) {
+          toast.warning(
+            `Stok ${prod?.name ?? "komponen"} tidak mencukupi untuk menambah paket ini.`
+          );
           return prev;
         }
+      }
+
+      const existing = prev.find((c) => c.key === key);
+      if (existing) {
         return prev.map((c) =>
           c.key === key ? { ...c, qty: c.qty + 1, maxQty: maxSets } : c
         );
@@ -254,19 +293,38 @@ export default function PosPage() {
   };
 
   const updateCartQty = (key: string, delta: number) => {
-    setCart((prev) =>
-      prev
-        .map((c) => {
-          if (c.key !== key) return c;
-          const nextQty = c.qty + delta;
-          if (nextQty > c.maxQty) {
-            toast.warning(`Stok maksimal ${c.maxQty}.`);
-            return c;
+    setCart((prev) => {
+      if (delta > 0) {
+        const target = prev.find((c) => c.key === key);
+        if (!target) return prev;
+        const usage = getCartProductUsage(prev);
+
+        if (target.type === "product") {
+          const prod = products.find((p) => p.id === target.refId);
+          const used = usage.get(target.refId) ?? 0;
+          if (!prod || used + delta > prod.stock) {
+            toast.warning(`Stok ${prod?.name ?? target.name} maksimal ${prod?.stock ?? 0}.`);
+            return prev;
           }
-          return { ...c, qty: nextQty };
-        })
-        .filter((c) => c.qty > 0)
-    );
+        } else {
+          const bundle = promos.find((p) => p.id === target.refId);
+          for (const comp of bundle?.bundleItems ?? []) {
+            const prod = products.find((p) => p.id === comp.productId);
+            const used = usage.get(comp.productId) ?? 0;
+            if (!prod || used + comp.qty * delta > prod.stock) {
+              toast.warning(
+                `Stok ${prod?.name ?? "komponen"} tidak mencukupi.`
+              );
+              return prev;
+            }
+          }
+        }
+      }
+
+      return prev
+        .map((c) => (c.key === key ? { ...c, qty: c.qty + delta } : c))
+        .filter((c) => c.qty > 0);
+    });
   };
 
   const cartItemCount = cart.reduce((acc, c) => acc + c.qty, 0);
@@ -283,14 +341,13 @@ export default function PosPage() {
     normalSubtotal - afterItemPromoSubtotal
   );
 
+  const isVoucherEligible =
+    Boolean(appliedVoucher) &&
+    (!appliedVoucher?.minPurchase ||
+      afterItemPromoSubtotal >= appliedVoucher.minPurchase);
+
   const voucherDiscount = useMemo(() => {
-    if (!appliedVoucher) return 0;
-    if (
-      appliedVoucher.minPurchase &&
-      afterItemPromoSubtotal < appliedVoucher.minPurchase
-    ) {
-      return 0;
-    }
+    if (!appliedVoucher || !isVoucherEligible) return 0;
     if (appliedVoucher.discountType === "percent") {
       return Math.round(
         (afterItemPromoSubtotal * (appliedVoucher.discountValue ?? 0)) / 100
@@ -300,14 +357,28 @@ export default function PosPage() {
       afterItemPromoSubtotal,
       appliedVoucher.discountValue ?? 0
     );
-  }, [appliedVoucher, afterItemPromoSubtotal]);
+  }, [appliedVoucher, isVoucherEligible, afterItemPromoSubtotal]);
 
   const totalDiscount = itemAndBundleDiscount + voucherDiscount;
   const grandTotal = Math.max(0, afterItemPromoSubtotal - voucherDiscount);
 
   const cashReceived = parseInt(cashInput || "0", 10) || 0;
   const change = cashReceived - grandTotal;
-  const isCashValid = cart.length > 0 && cashReceived >= grandTotal;
+  const isCashValid =
+    cart.length > 0 && cashReceived >= grandTotal && !isShiftClosed;
+
+  const handleOpenShiftFromPos = async () => {
+    await openNewShift();
+    toast.success("Shift baru dibuka dari Rp 0.");
+  };
+
+  const handleRequestOpenShift = () => {
+    if (settings.shiftPin) {
+      setShiftPinOpen(true);
+    } else {
+      void handleOpenShiftFromPos();
+    }
+  };
 
   const handleApplyVoucher = () => {
     setVoucherError(null);
@@ -334,6 +405,10 @@ export default function PosPage() {
   };
 
   const handleCheckout = async (method: "cash" | "qris" = paymentMethod) => {
+    if (isShiftClosed) {
+      toast.error("Buka shift baru terlebih dahulu sebelum melakukan transaksi.");
+      return;
+    }
     if (cart.length === 0) {
       toast.error("Keranjang masih kosong.");
       return;
@@ -361,7 +436,7 @@ export default function PosPage() {
         itemDiscountTotal: itemAndBundleDiscount,
         voucherDiscountTotal: voucherDiscount,
         discountTotal: totalDiscount,
-        voucherCode: appliedVoucher?.code ?? null,
+        voucherCode: isVoucherEligible ? appliedVoucher?.code ?? null : null,
         total: grandTotal,
         paymentMethod: method,
         cashReceived: method === "qris" ? grandTotal : cashReceived,
@@ -374,6 +449,8 @@ export default function PosPage() {
       setAppliedVoucher(null);
       setVoucherInput("");
       setVoucherError(null);
+      setSelectedMember(null);
+      setMemberModeSkipped(false);
       setQrisModalOpen(false);
       setMobileCartOpen(false);
       toast.success(`Transaksi ${trx.trxCode} tersimpan.`);
@@ -597,6 +674,11 @@ export default function PosPage() {
             <p className="text-[11px] font-medium text-destructive">
               {voucherError}
             </p>
+          ) : appliedVoucher && !isVoucherEligible ? (
+            <p className="text-[11px] font-medium text-[var(--warning)]">
+              Min. belanja {formatRupiah(appliedVoucher.minPurchase ?? 0)}{" "}
+              belum terpenuhi, voucher tidak dihitung.
+            </p>
           ) : null}
         </div>
 
@@ -733,7 +815,7 @@ export default function PosPage() {
               type="button"
               size="lg"
               className="h-12 w-full text-sm font-semibold"
-              disabled={cart.length === 0}
+              disabled={cart.length === 0 || isShiftClosed}
               onClick={() => setQrisModalOpen(true)}
             >
               <QrCode className="mr-2 h-4 w-4" />
@@ -763,6 +845,30 @@ export default function PosPage() {
       <div className="grid grid-cols-1 lg:grid-cols-12 lg:h-[calc(100vh-3.5rem)]">
         {/* Panel Kiri: Katalog Produk & Bundling */}
         <div className="lg:col-span-7 xl:col-span-8 flex flex-col bg-secondary/30 p-4 pb-24 lg:pb-4 lg:overflow-y-auto">
+          {isShiftClosed ? (
+            <div className="mb-4 flex flex-col gap-3 rounded-lg border border-[var(--warning)]/40 bg-[var(--warning-soft)] p-3.5 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-start gap-2.5 text-xs text-[var(--warning)]">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                <div>
+                  <p className="font-semibold">Shift kasir sedang tertutup</p>
+                  <p className="opacity-90">
+                    Buka shift baru terlebih dahulu agar transaksi tercatat ke
+                    rekap shift.
+                  </p>
+                </div>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                onClick={handleRequestOpenShift}
+                className="shrink-0"
+              >
+                <Play className="mr-1.5 h-3.5 w-3.5" />
+                Buka Shift Baru
+              </Button>
+            </div>
+          ) : null}
+
           <Tabs
             value={catalogTab}
             onValueChange={setCatalogTab}
@@ -992,20 +1098,21 @@ export default function PosPage() {
 
       {/* Mobile / Tablet Portrait: Sticky Bottom Bar + Sheet Keranjang */}
       <div className="fixed inset-x-0 bottom-0 z-20 border-t border-border bg-background p-3 lg:hidden">
+        <Button
+          type="button"
+          size="lg"
+          className="h-12 w-full justify-between px-4"
+          onClick={() => setMobileCartOpen(true)}
+        >
+          <span className="flex items-center gap-2 text-sm font-semibold">
+            <ShoppingBag className="h-4 w-4" />
+            <span>{cartItemCount} Item</span>
+          </span>
+          <span className="font-mono text-sm font-bold tabular-nums">
+            {formatRupiah(grandTotal)} · Bayar
+          </span>
+        </Button>
         <Sheet open={mobileCartOpen} onOpenChange={setMobileCartOpen}>
-          <SheetTrigger
-            render={
-              <Button size="lg" className="h-12 w-full justify-between px-4" />
-            }
-          >
-            <span className="flex items-center gap-2 text-sm font-semibold">
-              <ShoppingBag className="h-4 w-4" />
-              <span>{cartItemCount} Item</span>
-            </span>
-            <span className="font-mono text-sm font-bold tabular-nums">
-              {formatRupiah(grandTotal)} · Bayar
-            </span>
-          </SheetTrigger>
           <SheetContent
             side="bottom"
             className="h-[88vh] p-0 flex flex-col rounded-t-xl"
@@ -1231,6 +1338,17 @@ export default function PosPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      {/* Dialog Verifikasi Sandi Shift dari POS */}
+      <PinVerifyDialog
+        open={shiftPinOpen}
+        onOpenChange={setShiftPinOpen}
+        pinType="shift"
+        title="Masukkan Sandi Shift"
+        description="Sandi Shift diperlukan untuk membuka sesi kasir baru."
+        onVerified={() => {
+          void handleOpenShiftFromPos();
+        }}
+      />
     </BatiShell>
   );
 }

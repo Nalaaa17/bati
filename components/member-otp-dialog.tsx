@@ -63,6 +63,10 @@ function MemberOtpForm({
   const [otpInput, setOtpInput] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
+  const isEditingSamePhone =
+    Boolean(initialMember) &&
+    normalizeWaPhone(phone) === initialMember?.phone;
+
   const handleSendOtp = () => {
     setErrorMsg(null);
     if (!name.trim()) {
@@ -98,6 +102,15 @@ function MemberOtpForm({
       return;
     }
     await saveMemberRecord(true);
+  };
+
+  const handleSaveNameOnly = async () => {
+    setErrorMsg(null);
+    if (!name.trim()) {
+      setErrorMsg("Nama member wajib diisi.");
+      return;
+    }
+    await saveMemberRecord(initialMember?.isVerified ?? false);
   };
 
   const handleSkipVerification = async () => {
@@ -194,14 +207,9 @@ function MemberOtpForm({
 
         {generatedOtp ? (
           <div className="rounded-md border border-[var(--brand-gold-border)] bg-[var(--brand-gold-soft)] p-3 space-y-2">
-            <div className="flex items-center justify-between">
-              <Label htmlFor="otp-code" className="text-xs font-semibold">
-                Masukkan Kode OTP 4 Digit
-              </Label>
-              <span className="font-mono text-[11px] text-muted-foreground">
-                Demo OTP: {generatedOtp}
-              </span>
-            </div>
+            <Label htmlFor="otp-code" className="text-xs font-semibold">
+              Masukkan Kode OTP 4 Digit dari Pelanggan
+            </Label>
             <Input
               id="otp-code"
               maxLength={4}
@@ -222,23 +230,36 @@ function MemberOtpForm({
       </div>
 
       <DialogFooter className="flex-col gap-2 sm:flex-row sm:justify-between">
-        <Button
-          type="button"
-          variant="ghost"
-          onClick={handleSkipVerification}
-          className="text-muted-foreground"
-        >
-          <SkipForward className="mr-1.5 h-4 w-4" />
-          Lewati Verifikasi
-        </Button>
-        <Button
-          type="button"
-          onClick={handleVerifyAndSave}
-          disabled={!generatedOtp}
-        >
-          <ShieldCheck className="mr-1.5 h-4 w-4" />
-          Verifikasi & Simpan
-        </Button>
+        {isEditingSamePhone && !generatedOtp ? (
+          <>
+            <Button type="button" variant="ghost" onClick={onClose}>
+              Batal
+            </Button>
+            <Button type="button" onClick={handleSaveNameOnly}>
+              Simpan Perubahan
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={handleSkipVerification}
+              className="text-muted-foreground"
+            >
+              <SkipForward className="mr-1.5 h-4 w-4" />
+              Lewati Verifikasi
+            </Button>
+            <Button
+              type="button"
+              onClick={handleVerifyAndSave}
+              disabled={!generatedOtp}
+            >
+              <ShieldCheck className="mr-1.5 h-4 w-4" />
+              Verifikasi &amp; Simpan
+            </Button>
+          </>
+        )}
       </DialogFooter>
     </>
   );

@@ -23,7 +23,6 @@ import {
   SheetContent,
   SheetHeader,
   SheetTitle,
-  SheetTrigger,
 } from "@/components/ui/sheet";
 import { PinVerifyDialog } from "@/components/pin-verify-dialog";
 import { Button } from "@/components/ui/button";
@@ -50,9 +49,22 @@ export function BatiShell({
 }: BatiShellProps) {
   const pathname = usePathname();
   const router = useRouter();
-  const { storeProfile, settings, activeShift } = useBati();
+  const {
+    isHydrated,
+    isOwnerUnlocked,
+    unlockOwnerSession,
+    storeProfile,
+    settings,
+    activeShift,
+  } = useBati();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [pendingRoute, setPendingRoute] = useState<string | null>(null);
+
+  const isRouteLocked =
+    isHydrated &&
+    Boolean(settings.ownerPin) &&
+    LOCKED_ROUTES.has(pathname) &&
+    !isOwnerUnlocked;
   const isOnline = useSyncExternalStore(
     (callback) => {
       window.addEventListener("online", callback);
@@ -83,7 +95,12 @@ export function BatiShell({
   ];
 
   const handleNavigate = (href: string) => {
-    if (settings.ownerPin && LOCKED_ROUTES.has(href) && pathname !== href) {
+    if (
+      settings.ownerPin &&
+      LOCKED_ROUTES.has(href) &&
+      pathname !== href &&
+      !isOwnerUnlocked
+    ) {
       setDrawerOpen(false);
       setPendingRoute(href);
       return;
@@ -106,19 +123,17 @@ export function BatiShell({
     <div className="flex min-h-screen flex-col bg-background">
       {/* Top Bar */}
       <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-border bg-background px-3 md:px-4">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          aria-label="Buka menu navigasi"
+          className="h-11 w-11 shrink-0"
+          onClick={() => setDrawerOpen(true)}
+        >
+          <Menu className="h-5 w-5" />
+        </Button>
         <Sheet open={drawerOpen} onOpenChange={setDrawerOpen}>
-          <SheetTrigger
-            render={
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label="Buka menu navigasi"
-                className="h-11 w-11 shrink-0"
-              />
-            }
-          >
-            <Menu className="h-5 w-5" />
-          </SheetTrigger>
           <SheetContent side="left" className="w-[290px] p-0 flex flex-col">
             <SheetHeader className="border-b border-border p-4 text-left">
               <div className="flex items-center gap-3">
@@ -139,10 +154,10 @@ export function BatiShell({
                 )}
                 <div className="min-w-0 flex-1">
                   <SheetTitle className="truncate text-sm font-semibold">
-                    {storeProfile?.name || "Kedai Bati (Demo)"}
+                    {storeProfile?.name || "Bati Kasir"}
                   </SheetTitle>
                   <p className="truncate text-xs text-muted-foreground">
-                    {storeProfile?.businessType || "Kedai Kopi"}
+                    {storeProfile?.businessType || "FnB"}
                   </p>
                 </div>
               </div>
@@ -222,7 +237,7 @@ export function BatiShell({
             className="h-7 w-7 shrink-0 rounded border border-border object-contain bg-white"
           />
           <span className="truncate font-semibold text-sm md:text-base">
-            {title || storeProfile?.name || "Kedai Bati (Demo)"}
+            {title || storeProfile?.name || "Bati Kasir"}
           </span>
         </div>
 
@@ -256,18 +271,38 @@ export function BatiShell({
       </header>
 
       {/* Main Content */}
-      <main className="flex-1">{children}</main>
+      <main className="flex-1">
+        {isRouteLocked ? (
+          <div className="mx-auto max-w-md px-4 py-20 text-center space-y-3">
+            <Lock className="mx-auto h-8 w-8 text-muted-foreground" />
+            <p className="text-sm font-medium text-foreground">
+              Halaman ini dilindungi Sandi Owner.
+            </p>
+            <p className="text-xs text-muted-foreground">
+              Masukkan Sandi Owner untuk melanjutkan.
+            </p>
+          </div>
+        ) : (
+          children
+        )}
+      </main>
 
       {/* Owner PIN Gate Dialog */}
       <PinVerifyDialog
-        open={Boolean(pendingRoute)}
+        open={Boolean(pendingRoute) || isRouteLocked}
         onOpenChange={(open) => {
-          if (!open) setPendingRoute(null);
+          if (!open) {
+            if (isRouteLocked) {
+              router.replace("/pos");
+            }
+            setPendingRoute(null);
+          }
         }}
         pinType="owner"
         title="Masukkan Sandi Owner"
         description="Menu Edit Harga, Atur Promo, dan Pengaturan dilindungi Sandi Owner."
         onVerified={() => {
+          unlockOwnerSession();
           if (pendingRoute) {
             const target = pendingRoute;
             setPendingRoute(null);

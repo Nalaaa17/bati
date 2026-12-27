@@ -4,6 +4,7 @@ import React, { useMemo, useState } from "react";
 import {
   Layers,
   Minus,
+  Pencil,
   Percent,
   Plus,
   Search,
@@ -26,20 +27,39 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { useBati } from "@/lib/bati-store";
 import { formatRupiah } from "@/lib/format";
+import type { Promo } from "@/lib/types";
 import { toast } from "sonner";
 
 export default function PromoPage() {
-  const { products, promos, addPromo, togglePromo, deletePromo } = useBati();
+  const { products, promos, addPromo, updatePromo, togglePromo, deletePromo } =
+    useBati();
+
+  const [activeTab, setActiveTab] = useState("item_discount");
+  const [deleteTarget, setDeleteTarget] = useState<Promo | null>(null);
 
   // Tab 1: Diskon Barang
+  const [editingItemId, setEditingItemId] = useState<number | null>(null);
   const [itemPromoName, setItemPromoName] = useState("");
-  const [itemDiscountType, setItemDiscountType] = useState<"percent" | "fixed">("fixed");
+  const [itemDiscountType, setItemDiscountType] = useState<"percent" | "fixed">(
+    "fixed"
+  );
   const [itemDiscountValue, setItemDiscountValue] = useState("");
   const [selectedProdIds, setSelectedProdIds] = useState<number[]>([]);
 
   // Tab 2: Paket Bundling
+  const [editingBundleId, setEditingBundleId] = useState<number | null>(null);
   const [bundleName, setBundleName] = useState("");
   const [bundlePrice, setBundlePrice] = useState("");
   const [bundleSearch, setBundleSearch] = useState("");
@@ -48,9 +68,12 @@ export default function PromoPage() {
   >([]);
 
   // Tab 3: Voucher
+  const [editingVoucherId, setEditingVoucherId] = useState<number | null>(null);
   const [voucherName, setVoucherName] = useState("");
   const [voucherCode, setVoucherCode] = useState("");
-  const [voucherType, setVoucherType] = useState<"percent" | "fixed">("percent");
+  const [voucherType, setVoucherType] = useState<"percent" | "fixed">(
+    "percent"
+  );
   const [voucherValue, setVoucherValue] = useState("");
   const [voucherMinPurchase, setVoucherMinPurchase] = useState("");
 
@@ -60,25 +83,41 @@ export default function PromoPage() {
     );
   };
 
-  const handleAddItemDiscount = (e: React.FormEvent) => {
+  const resetItemForm = () => {
+    setEditingItemId(null);
+    setItemPromoName("");
+    setItemDiscountType("fixed");
+    setItemDiscountValue("");
+    setSelectedProdIds([]);
+  };
+
+  const handleSaveItemDiscount = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!itemPromoName.trim() || selectedProdIds.length === 0) {
       toast.error("Isi nama promo dan pilih minimal 1 produk.");
       return;
     }
     const val = Math.max(1, parseInt(itemDiscountValue || "0", 10) || 0);
-    addPromo({
-      type: "item_discount",
-      name: itemPromoName.trim(),
-      discountType: itemDiscountType,
-      discountValue: val,
-      targetProductIds: selectedProdIds,
-      isActive: true,
-    });
-    setItemPromoName("");
-    setItemDiscountValue("");
-    setSelectedProdIds([]);
-    toast.success("Promo harga barang ditambahkan.");
+    if (editingItemId) {
+      await updatePromo(editingItemId, {
+        name: itemPromoName.trim(),
+        discountType: itemDiscountType,
+        discountValue: val,
+        targetProductIds: selectedProdIds,
+      });
+      toast.success("Promo harga barang diperbarui.");
+    } else {
+      await addPromo({
+        type: "item_discount",
+        name: itemPromoName.trim(),
+        discountType: itemDiscountType,
+        discountValue: val,
+        targetProductIds: selectedProdIds,
+        isActive: true,
+      });
+      toast.success("Promo harga barang ditambahkan.");
+    }
+    resetItemForm();
   };
 
   const filteredBundleProducts = useMemo(() => {
@@ -119,47 +158,115 @@ export default function PromoPage() {
     );
   };
 
-  const handleAddBundle = (e: React.FormEvent) => {
+  const resetBundleForm = () => {
+    setEditingBundleId(null);
+    setBundleName("");
+    setBundlePrice("");
+    setBundleSearch("");
+    setBundleItems([]);
+  };
+
+  const handleSaveBundle = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!bundleName.trim() || bundleItems.length === 0) {
       toast.error("Isi nama paket dan pilih minimal 1 produk komponen.");
       return;
     }
-    addPromo({
-      type: "bundling",
-      name: bundleName.trim(),
-      bundlePrice: bundlePriceNum,
-      bundleItems,
-      isActive: true,
-    });
-    setBundleName("");
-    setBundlePrice("");
-    setBundleSearch("");
-    setBundleItems([]);
-    toast.success("Paket bundling ditambahkan.");
+    if (editingBundleId) {
+      await updatePromo(editingBundleId, {
+        name: bundleName.trim(),
+        bundlePrice: bundlePriceNum,
+        bundleItems,
+      });
+      toast.success("Paket bundling diperbarui.");
+    } else {
+      await addPromo({
+        type: "bundling",
+        name: bundleName.trim(),
+        bundlePrice: bundlePriceNum,
+        bundleItems,
+        isActive: true,
+      });
+      toast.success("Paket bundling ditambahkan.");
+    }
+    resetBundleForm();
   };
 
-  const handleAddVoucher = (e: React.FormEvent) => {
+  const resetVoucherForm = () => {
+    setEditingVoucherId(null);
+    setVoucherName("");
+    setVoucherCode("");
+    setVoucherType("percent");
+    setVoucherValue("");
+    setVoucherMinPurchase("");
+  };
+
+  const handleSaveVoucher = async (e: React.FormEvent) => {
     e.preventDefault();
     const code = voucherCode.trim().toUpperCase();
     if (!code || !voucherValue) {
       toast.error("Kode voucher dan nilai potongan wajib diisi.");
       return;
     }
-    addPromo({
-      type: "voucher",
-      name: voucherName.trim() || `Voucher ${code}`,
-      code,
-      discountType: voucherType,
-      discountValue: Math.max(1, parseInt(voucherValue, 10) || 0),
-      minPurchase: Math.max(0, parseInt(voucherMinPurchase || "0", 10) || 0),
-      isActive: true,
-    });
-    setVoucherName("");
-    setVoucherCode("");
-    setVoucherValue("");
-    setVoucherMinPurchase("");
-    toast.success(`Voucher ${code} dibuat.`);
+    const duplicate = promos.some(
+      (p) =>
+        p.type === "voucher" &&
+        p.id !== editingVoucherId &&
+        p.code?.toUpperCase() === code
+    );
+    if (duplicate) {
+      toast.error(`Kode voucher ${code} sudah digunakan.`);
+      return;
+    }
+
+    const val = Math.max(1, parseInt(voucherValue, 10) || 0);
+    const minP = Math.max(0, parseInt(voucherMinPurchase || "0", 10) || 0);
+
+    if (editingVoucherId) {
+      await updatePromo(editingVoucherId, {
+        name: voucherName.trim() || `Voucher ${code}`,
+        code,
+        discountType: voucherType,
+        discountValue: val,
+        minPurchase: minP,
+      });
+      toast.success(`Voucher ${code} diperbarui.`);
+    } else {
+      await addPromo({
+        type: "voucher",
+        name: voucherName.trim() || `Voucher ${code}`,
+        code,
+        discountType: voucherType,
+        discountValue: val,
+        minPurchase: minP,
+        isActive: true,
+      });
+      toast.success(`Voucher ${code} dibuat.`);
+    }
+    resetVoucherForm();
+  };
+
+  const startEditPromo = (promo: Promo) => {
+    setActiveTab(promo.type);
+    if (promo.type === "item_discount") {
+      setEditingItemId(promo.id);
+      setItemPromoName(promo.name);
+      setItemDiscountType(promo.discountType ?? "fixed");
+      setItemDiscountValue(String(promo.discountValue ?? ""));
+      setSelectedProdIds(promo.targetProductIds ?? []);
+    } else if (promo.type === "bundling") {
+      setEditingBundleId(promo.id);
+      setBundleName(promo.name);
+      setBundlePrice(String(promo.bundlePrice ?? ""));
+      setBundleItems(promo.bundleItems ?? []);
+    } else {
+      setEditingVoucherId(promo.id);
+      setVoucherName(promo.name);
+      setVoucherCode(promo.code ?? "");
+      setVoucherType(promo.discountType ?? "percent");
+      setVoucherValue(String(promo.discountValue ?? ""));
+      setVoucherMinPurchase(String(promo.minPurchase ?? ""));
+    }
   };
 
   const itemPromos = promos.filter((p) => p.type === "item_discount");
@@ -176,7 +283,7 @@ export default function PromoPage() {
           </p>
         </div>
 
-        <Tabs defaultValue="item_discount" className="w-full">
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
           <TabsList className="grid w-full grid-cols-3 sm:w-auto sm:inline-grid">
             <TabsTrigger value="item_discount">
               <Tag className="mr-1.5 h-3.5 w-3.5" />
@@ -195,7 +302,7 @@ export default function PromoPage() {
           {/* TAB 1: Diskon Barang */}
           <TabsContent value="item_discount" className="mt-4 space-y-5">
             <form
-              onSubmit={handleAddItemDiscount}
+              onSubmit={handleSaveItemDiscount}
               className="rounded-lg border border-border bg-secondary p-4 space-y-4"
             >
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -265,10 +372,22 @@ export default function PromoPage() {
                 </div>
               </div>
 
-              <Button type="submit">
-                <Plus className="mr-1.5 h-4 w-4" />
-                Simpan Promo Barang
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button type="submit">
+                  <Plus className="mr-1.5 h-4 w-4" />
+                  {editingItemId ? "Simpan Perubahan" : "Simpan Promo Barang"}
+                </Button>
+                {editingItemId ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="bg-white"
+                    onClick={resetItemForm}
+                  >
+                    Batal Edit
+                  </Button>
+                ) : null}
+              </div>
             </form>
 
             <div className="space-y-2">
@@ -306,7 +425,7 @@ export default function PromoPage() {
                           .join(", ")}
                       </p>
                     </div>
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-2">
                       <Switch
                         checked={promo.isActive}
                         onCheckedChange={() => togglePromo(promo.id)}
@@ -315,7 +434,18 @@ export default function PromoPage() {
                         type="button"
                         variant="ghost"
                         size="icon"
-                        onClick={() => deletePromo(promo.id)}
+                        aria-label={`Edit ${promo.name}`}
+                        onClick={() => startEditPromo(promo)}
+                        className="text-muted-foreground hover:text-foreground"
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        aria-label={`Hapus ${promo.name}`}
+                        onClick={() => setDeleteTarget(promo)}
                         className="text-muted-foreground hover:text-destructive"
                       >
                         <Trash2 className="h-4 w-4" />
@@ -330,7 +460,7 @@ export default function PromoPage() {
           {/* TAB 2: Paket Bundling */}
           <TabsContent value="bundling" className="mt-4 space-y-5">
             <form
-              onSubmit={handleAddBundle}
+              onSubmit={handleSaveBundle}
               className="rounded-lg border border-border bg-secondary p-4 space-y-4"
             >
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -461,10 +591,22 @@ export default function PromoPage() {
                 </div>
               </div>
 
-              <Button type="submit">
-                <Plus className="mr-1.5 h-4 w-4" />
-                Simpan Paket Bundling
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button type="submit">
+                  <Plus className="mr-1.5 h-4 w-4" />
+                  {editingBundleId ? "Simpan Perubahan" : "Simpan Paket Bundling"}
+                </Button>
+                {editingBundleId ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="bg-white"
+                    onClick={resetBundleForm}
+                  >
+                    Batal Edit
+                  </Button>
+                ) : null}
+              </div>
             </form>
 
             <div className="space-y-2">
@@ -501,7 +643,7 @@ export default function PromoPage() {
                           .join(" + ")}
                       </p>
                     </div>
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-2">
                       <Switch
                         checked={bundle.isActive}
                         onCheckedChange={() => togglePromo(bundle.id)}
@@ -510,7 +652,18 @@ export default function PromoPage() {
                         type="button"
                         variant="ghost"
                         size="icon"
-                        onClick={() => deletePromo(bundle.id)}
+                        aria-label={`Edit ${bundle.name}`}
+                        onClick={() => startEditPromo(bundle)}
+                        className="text-muted-foreground hover:text-foreground"
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        aria-label={`Hapus ${bundle.name}`}
+                        onClick={() => setDeleteTarget(bundle)}
                         className="text-muted-foreground hover:text-destructive"
                       >
                         <Trash2 className="h-4 w-4" />
@@ -525,7 +678,7 @@ export default function PromoPage() {
           {/* TAB 3: Voucher */}
           <TabsContent value="voucher" className="mt-4 space-y-5">
             <form
-              onSubmit={handleAddVoucher}
+              onSubmit={handleSaveVoucher}
               className="rounded-lg border border-border bg-secondary p-4 space-y-4"
             >
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -582,10 +735,22 @@ export default function PromoPage() {
                   />
                 </div>
               </div>
-              <Button type="submit">
-                <Percent className="mr-1.5 h-4 w-4" />
-                Simpan Voucher
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button type="submit">
+                  <Percent className="mr-1.5 h-4 w-4" />
+                  {editingVoucherId ? "Simpan Perubahan" : "Simpan Voucher"}
+                </Button>
+                {editingVoucherId ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="bg-white"
+                    onClick={resetVoucherForm}
+                  >
+                    Batal Edit
+                  </Button>
+                ) : null}
+              </div>
             </form>
 
             <div className="space-y-2">
@@ -616,7 +781,7 @@ export default function PromoPage() {
                           : ""}
                       </p>
                     </div>
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-2">
                       <Switch
                         checked={v.isActive}
                         onCheckedChange={() => togglePromo(v.id)}
@@ -625,7 +790,18 @@ export default function PromoPage() {
                         type="button"
                         variant="ghost"
                         size="icon"
-                        onClick={() => deletePromo(v.id)}
+                        aria-label={`Edit ${v.code}`}
+                        onClick={() => startEditPromo(v)}
+                        className="text-muted-foreground hover:text-foreground"
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        aria-label={`Hapus ${v.code}`}
+                        onClick={() => setDeleteTarget(v)}
                         className="text-muted-foreground hover:text-destructive"
                       >
                         <Trash2 className="h-4 w-4" />
@@ -637,6 +813,38 @@ export default function PromoPage() {
             </div>
           </TabsContent>
         </Tabs>
+
+        <AlertDialog
+          open={Boolean(deleteTarget)}
+          onOpenChange={(open) => {
+            if (!open) setDeleteTarget(null);
+          }}
+        >
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Hapus promo ini?</AlertDialogTitle>
+              <AlertDialogDescription>
+                Promo <strong>{deleteTarget?.name}</strong> akan dihapus
+                permanen dan tidak lagi berlaku di kasir.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Batal</AlertDialogCancel>
+              <AlertDialogAction
+                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                onClick={async () => {
+                  if (deleteTarget) {
+                    await deletePromo(deleteTarget.id);
+                    toast.success(`${deleteTarget.name} dihapus.`);
+                    setDeleteTarget(null);
+                  }
+                }}
+              >
+                Hapus Promo
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </div>
     </BatiShell>
   );
